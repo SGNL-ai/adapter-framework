@@ -55,6 +55,7 @@ func NewAdapterB(resp framework.Response) framework.Adapter[TestConfigB] {
 
 func TestServer_GetPage(t *testing.T) {
 	validTokens := []string{"dGhpc2lzYXRlc3R0b2tlbg==", "dGhpc2lzYWxzb2F0ZXN0dG9rZW4="}
+	hashedValidTokens := []string{HashToken(validTokens[0]), HashToken(validTokens[1])}
 
 	tests := map[string]struct {
 		req                  *api_adapter_v1.GetPageRequest
@@ -528,7 +529,7 @@ func TestServer_GetPage(t *testing.T) {
 			})
 
 			s := &Server{
-				Tokens:              validTokens,
+				Tokens:              hashedValidTokens,
 				AdapterGetPageFuncs: make(map[string]AdapterGetPageFunc),
 			}
 
@@ -544,6 +545,43 @@ func TestServer_GetPage(t *testing.T) {
 
 			AssertDeepEqual(t, tc.wantResp, gotResp)
 			AssertDeepEqual(t, tc.wantError, gotError)
+		})
+	}
+}
+
+func TestHashToken(t *testing.T) {
+	// SHA-256 test vector for "abc" (FIPS 180-2).
+	want := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+	if got := HashToken("abc"); got != want {
+		t.Errorf("HashToken(\"abc\") = %q, want %q", got, want)
+	}
+}
+
+func TestServer_validateAuthenticationToken_StoredDigestIsNotAToken(t *testing.T) {
+	rawToken := "dGhpc2lzYXRlc3R0b2tlbg=="
+	digest := HashToken(rawToken)
+
+	s := &Server{Tokens: []string{digest}}
+
+	tests := map[string]struct {
+		token   string
+		wantErr bool
+	}{
+		"raw_token_accepted":               {token: rawToken, wantErr: false},
+		"stored_digest_presented_rejected": {token: digest, wantErr: true},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			ctx := grpc_metadata.NewIncomingContext(context.Background(), grpc_metadata.MD{
+				"token": []string{tc.token},
+			})
+
+			err := s.validateAuthenticationToken(ctx)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("validateAuthenticationToken() error = %v, wantErr %v", err, tc.wantErr)
+			}
 		})
 	}
 }
@@ -580,7 +618,7 @@ func TestServer_GetPage_WithLogger(t *testing.T) {
 	logger := logs.NewMockLogger()
 
 	s := &Server{
-		Tokens:              validTokens,
+		Tokens:              []string{HashToken(validTokens[0])},
 		AdapterGetPageFuncs: make(map[string]AdapterGetPageFunc),
 		Logger:              logger,
 	}
