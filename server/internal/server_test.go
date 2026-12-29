@@ -586,6 +586,44 @@ func TestServer_validateAuthenticationToken_StoredDigestIsNotAToken(t *testing.T
 	}
 }
 
+func TestServer_validateAuthenticationToken_MultipleTokens(t *testing.T) {
+	tokens := []string{"first", "second", "third"}
+
+	tests := map[string]struct {
+		storedTokens []string
+		token        string
+		wantErr      bool
+	}{
+		"first_token_accepted":    {storedTokens: tokens, token: "first", wantErr: false},
+		"middle_token_accepted":   {storedTokens: tokens, token: "second", wantErr: false},
+		"last_token_accepted":     {storedTokens: tokens, token: "third", wantErr: false},
+		"unknown_token_rejected":  {storedTokens: tokens, token: "fourth", wantErr: true},
+		"empty_token_rejected":    {storedTokens: tokens, token: "", wantErr: true},
+		"no_stored_tokens":        {storedTokens: nil, token: "first", wantErr: true},
+		"duplicate_stored_tokens": {storedTokens: []string{"first", "first"}, token: "first", wantErr: false},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			digests := make([]string, len(tc.storedTokens))
+			for i, token := range tc.storedTokens {
+				digests[i] = HashToken(token)
+			}
+
+			s := &Server{Tokens: digests}
+
+			ctx := grpc_metadata.NewIncomingContext(context.Background(), grpc_metadata.MD{
+				"token": []string{tc.token},
+			})
+
+			err := s.validateAuthenticationToken(ctx)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("validateAuthenticationToken() error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 type MockAdapterWithContext struct {
 	Response    framework.Response
 	CapturedCtx context.Context
