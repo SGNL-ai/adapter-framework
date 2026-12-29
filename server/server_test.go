@@ -72,7 +72,10 @@ func TestNewWithAuthTokensPath(t *testing.T) {
 			inputAuthTokensPath: validTokensPath,
 			inputStopChan:       nil,
 			wantAdapterServer: &internal.Server{
-				Tokens:              []string{"dGhpc2lzYXRlc3R0b2tlbg==", "dGhpc2lzYWxzb2F0ZXN0dG9rZW4="},
+				Tokens: []string{
+					internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg=="),
+					internal.HashToken("dGhpc2lzYWxzb2F0ZXN0dG9rZW4="),
+				},
 				AdapterGetPageFuncs: make(map[string]internal.AdapterGetPageFunc),
 			},
 		},
@@ -124,7 +127,9 @@ func TestNewWithAuthTokensPathFileWatcher(t *testing.T) {
 	)
 
 	// Assert the initial state of the tokens are correct
-	AssertDeepEqual(t, gotAdapterServer.(*internal.Server).Tokens, []string{"dGhpc2lzYXRlc3R0b2tlbg==", "dGhpc2lzYWxzb2F0ZXN0dG9rZW4="})
+	AssertDeepEqual(t, gotAdapterServer.(*internal.Server).Tokens, []string{
+		internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg=="), internal.HashToken("dGhpc2lzYWxzb2F0ZXN0dG9rZW4="),
+	})
 
 	// Add a third token to the file
 	tokens = []byte(`["dGhpc2lzYXRlc3R0b2tlbg==","dGhpc2lzYWxzb2F0ZXN0dG9rZW4=","TfGX4vJkrqfRyvUviDpj3Q=="]`)
@@ -136,7 +141,9 @@ func TestNewWithAuthTokensPathFileWatcher(t *testing.T) {
 
 	// Assert the tokens have been updated
 	AssertDeepEqual(t, gotAdapterServer.(*internal.Server).Tokens, []string{
-		"dGhpc2lzYXRlc3R0b2tlbg==", "dGhpc2lzYWxzb2F0ZXN0dG9rZW4=", "TfGX4vJkrqfRyvUviDpj3Q==",
+		internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg=="),
+		internal.HashToken("dGhpc2lzYWxzb2F0ZXN0dG9rZW4="),
+		internal.HashToken("TfGX4vJkrqfRyvUviDpj3Q=="),
 	})
 
 	// Close the file watcher using the stop channel
@@ -152,7 +159,9 @@ func TestNewWithAuthTokensPathFileWatcher(t *testing.T) {
 
 	// Assert the tokens have not been updated (e.g. that the file watcher was closed correctly)
 	AssertDeepEqual(t, gotAdapterServer.(*internal.Server).Tokens, []string{
-		"dGhpc2lzYXRlc3R0b2tlbg==", "dGhpc2lzYWxzb2F0ZXN0dG9rZW4=", "TfGX4vJkrqfRyvUviDpj3Q==",
+		internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg=="),
+		internal.HashToken("dGhpc2lzYWxzb2F0ZXN0dG9rZW4="),
+		internal.HashToken("TfGX4vJkrqfRyvUviDpj3Q=="),
 	})
 }
 

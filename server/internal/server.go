@@ -16,6 +16,8 @@ package internal
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"sync"
@@ -45,8 +47,9 @@ type Server struct {
 	// specified on the Adapter object created in SGNL.
 	AdapterGetPageFuncs map[string]AdapterGetPageFunc
 
-	// Tokens contains a lists of valid auth tokens for this server. This list of Tokens
-	// is populated when the server is created based on the JSON-encoded value in the file
+	// Tokens contains a list of SHA-256 digests (hex-encoded, see HashToken) of the valid
+	// auth tokens for this server. Raw tokens are never kept in memory. This list is
+	// populated when the server is created based on the JSON-encoded value in the file
 	// located under the path contained in the `AUTH_TOKENS_PATH` environment variable and is
 	// updated any time this file is modified.
 	// This field must only be accessed for reading or writing while locking TokensMutex.
@@ -97,11 +100,18 @@ func (s *Server) validateAuthenticationToken(ctx context.Context) error {
 	s.TokensMutex.RLock()
 	defer s.TokensMutex.RUnlock()
 
-	if slices.Contains(s.Tokens, requestTokens[0]) {
+	if slices.Contains(s.Tokens, HashToken(requestTokens[0])) {
 		return nil
 	}
 
 	return status.Error(codes.Unauthenticated, "invalid or missing token")
+}
+
+// HashToken returns the hex-encoded SHA-256 digest of the given auth token.
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+
+	return hex.EncodeToString(sum[:])
 }
 
 // RegisterAdapter registers a new high-level Adapter implementation with the server.

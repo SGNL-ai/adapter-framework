@@ -136,6 +136,8 @@ func newWithAuthTokensPath(
 }
 
 // getTokensFromPath reads and parses the JSON encoded data located in the file at the given path.
+// Each token is replaced by its SHA-256 digest (see internal.HashToken) so that raw tokens are
+// not retained in memory.
 // If the file does not exist or the file does not contain valid JSON, an empty slice is returned.
 func getTokensFromPath(path string) []string {
 	jsonValidTokens, err := os.ReadFile(path)
@@ -149,5 +151,10 @@ func getTokensFromPath(path string) []string {
 		return nil
 	}
 
-	return *validTokens
+	hashedTokens := make([]string, len(*validTokens))
+	for i, token := range *validTokens {
+		hashedTokens[i] = internal.HashToken(token)
+	}
+
+	return hashedTokens
 }
