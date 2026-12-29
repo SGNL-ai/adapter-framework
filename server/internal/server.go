@@ -17,9 +17,9 @@ package internal
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -97,10 +97,19 @@ func (s *Server) validateAuthenticationToken(ctx context.Context) error {
 		return status.Error(codes.Unauthenticated, "invalid or missing token")
 	}
 
+	requestDigest := []byte(HashToken(requestTokens[0]))
+
 	s.TokensMutex.RLock()
 	defer s.TokensMutex.RUnlock()
 
-	if slices.Contains(s.Tokens, HashToken(requestTokens[0])) {
+	// Compare against every stored digest in constant time and without returning early,
+	// so the response time does not reveal how much of a digest matched or which entry matched.
+	match := 0
+	for _, token := range s.Tokens {
+		match |= subtle.ConstantTimeCompare([]byte(token), requestDigest)
+	}
+
+	if match == 1 {
 		return nil
 	}
 
