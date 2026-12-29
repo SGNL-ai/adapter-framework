@@ -147,7 +147,8 @@ func newWithAuthTokensPath(
 // are replaced by their SHA-256 digest (see internal.HashToken) so that raw tokens are not retained
 // in memory. Precomputed digests are stored as-is (lowercased), so the file does not need to contain
 // raw tokens. Entries with the "sha256:" prefix that are not a valid hex-encoded SHA-256 digest are
-// skipped.
+// skipped. Raw tokens are deprecated; if the file contains any, a deprecation message is logged
+// with the number of raw entries.
 // If the file does not exist or the file does not contain valid JSON, an empty slice is returned.
 func getTokensFromPath(path string, logger logs.Logger) []string {
 	jsonValidTokens, err := os.ReadFile(path)
@@ -162,8 +163,13 @@ func getTokensFromPath(path string, logger logs.Logger) []string {
 	}
 
 	hashedTokens := make([]string, 0, len(*validTokens))
+	rawTokenCount := 0
 
 	for i, token := range *validTokens {
+		if !strings.HasPrefix(token, hashedTokenPrefix) {
+			rawTokenCount++
+		}
+
 		digest, ok := tokenDigest(token)
 		if !ok {
 			// Only the position of the entry is logged, never its value.
@@ -178,6 +184,13 @@ func getTokensFromPath(path string, logger logs.Logger) []string {
 		}
 
 		hashedTokens = append(hashedTokens, digest)
+	}
+
+	if rawTokenCount > 0 && logger != nil {
+		logger.Info(
+			"Auth tokens file contains raw tokens; raw tokens are deprecated, use sha256:<hex> digests",
+			logs.Field{Key: "rawTokenCount", Value: rawTokenCount},
+		)
 	}
 
 	return hashedTokens

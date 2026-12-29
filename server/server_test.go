@@ -117,34 +117,39 @@ func TestGetTokensFromPath(t *testing.T) {
 	abcDigest := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
 	tests := map[string]struct {
-		fileContents   string
-		wantTokens     []string
-		wantLogEntries int
+		fileContents      string
+		wantTokens        []string
+		wantInvalidLogs   int
+		wantRawTokenCount int
 	}{
 		"raw_tokens_only": {
-			fileContents: `["abc","dGhpc2lzYXRlc3R0b2tlbg=="]`,
-			wantTokens:   []string{abcDigest, internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg==")},
+			fileContents:      `["abc","dGhpc2lzYXRlc3R0b2tlbg=="]`,
+			wantTokens:        []string{abcDigest, internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg==")},
+			wantRawTokenCount: 2,
 		},
 		"hashed_tokens_only": {
 			fileContents: `["sha256:` + abcDigest + `"]`,
 			wantTokens:   []string{abcDigest},
 		},
 		"raw_and_hashed_tokens": {
-			fileContents: `["dGhpc2lzYXRlc3R0b2tlbg==","sha256:` + abcDigest + `"]`,
-			wantTokens:   []string{internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg=="), abcDigest},
+			fileContents:      `["dGhpc2lzYXRlc3R0b2tlbg==","sha256:` + abcDigest + `"]`,
+			wantTokens:        []string{internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg=="), abcDigest},
+			wantRawTokenCount: 1,
 		},
 		"uppercase_hashed_token_is_lowercased": {
 			fileContents: `["sha256:` + strings.ToUpper(abcDigest) + `"]`,
 			wantTokens:   []string{abcDigest},
 		},
 		"unprefixed_digest_is_treated_as_raw_token": {
-			fileContents: `["` + abcDigest + `"]`,
-			wantTokens:   []string{internal.HashToken(abcDigest)},
+			fileContents:      `["` + abcDigest + `"]`,
+			wantTokens:        []string{internal.HashToken(abcDigest)},
+			wantRawTokenCount: 1,
 		},
 		"invalid_hashed_tokens_are_skipped": {
-			fileContents:   `["sha256:","sha256:abc","sha256:` + strings.Repeat("z", 64) + `","sha256:` + abcDigest + `00","abc"]`,
-			wantTokens:     []string{abcDigest},
-			wantLogEntries: 4,
+			fileContents:      `["sha256:","sha256:abc","sha256:` + strings.Repeat("z", 64) + `","sha256:` + abcDigest + `00","abc"]`,
+			wantTokens:        []string{abcDigest},
+			wantInvalidLogs:   4,
+			wantRawTokenCount: 1,
 		},
 		"empty_list": {
 			fileContents: `[]`,
@@ -163,18 +168,40 @@ func TestGetTokensFromPath(t *testing.T) {
 
 			AssertDeepEqual(t, tc.wantTokens, getTokensFromPath(path, logger))
 
-			entries := logger.Entries()
-			if len(entries) != tc.wantLogEntries {
-				t.Fatalf("Expected %d log entries, got %d", tc.wantLogEntries, len(entries))
+			// Log entries must only carry the entry position or the raw entry count,
+			// never token values.
+			var gotInvalidLogs, gotDeprecationLogs int
+
+			for _, entry := range logger.Entries() {
+				switch entry.Level {
+				case "error":
+					gotInvalidLogs++
+
+					for _, field := range entry.Fields {
+						if field.Key != "tokenIndex" {
+							t.Errorf("Unexpected log field %q", field.Key)
+						}
+					}
+				case "info":
+					gotDeprecationLogs++
+
+					AssertDeepEqual(t, []logs.Field{{Key: "rawTokenCount", Value: tc.wantRawTokenCount}}, entry.Fields)
+				default:
+					t.Errorf("Unexpected log level %q", entry.Level)
+				}
 			}
 
-			// Log entries must not contain the rejected entry values.
-			for _, entry := range entries {
-				for _, field := range entry.Fields {
-					if field.Key != "tokenIndex" {
-						t.Errorf("Unexpected log field %q", field.Key)
-					}
-				}
+			if gotInvalidLogs != tc.wantInvalidLogs {
+				t.Errorf("Expected %d invalid entry log entries, got %d", tc.wantInvalidLogs, gotInvalidLogs)
+			}
+
+			wantDeprecationLogs := 0
+			if tc.wantRawTokenCount > 0 {
+				wantDeprecationLogs = 1
+			}
+
+			if gotDeprecationLogs != wantDeprecationLogs {
+				t.Errorf("Expected %d deprecation log entries, got %d", wantDeprecationLogs, gotDeprecationLogs)
 			}
 		})
 	}
