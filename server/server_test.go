@@ -18,7 +18,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,6 +110,83 @@ func TestNewWithAuthTokensPath(t *testing.T) {
 			AssertDeepEqual(t, tc.wantAdapterServer, gotAdapterServer)
 		})
 	}
+}
+
+func TestGetTokensFromPath(t *testing.T) {
+	// SHA-256 test vector for "abc" (FIPS 180-2).
+	abcDigest := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+	tests := map[string]struct {
+		fileContents   string
+		wantTokens     []string
+		wantLogEntries int
+	}{
+		"raw_tokens_only": {
+			fileContents: `["abc","dGhpc2lzYXRlc3R0b2tlbg=="]`,
+			wantTokens:   []string{abcDigest, internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg==")},
+		},
+		"hashed_tokens_only": {
+			fileContents: `["sha256:` + abcDigest + `"]`,
+			wantTokens:   []string{abcDigest},
+		},
+		"raw_and_hashed_tokens": {
+			fileContents: `["dGhpc2lzYXRlc3R0b2tlbg==","sha256:` + abcDigest + `"]`,
+			wantTokens:   []string{internal.HashToken("dGhpc2lzYXRlc3R0b2tlbg=="), abcDigest},
+		},
+		"uppercase_hashed_token_is_lowercased": {
+			fileContents: `["sha256:` + strings.ToUpper(abcDigest) + `"]`,
+			wantTokens:   []string{abcDigest},
+		},
+		"unprefixed_digest_is_treated_as_raw_token": {
+			fileContents: `["` + abcDigest + `"]`,
+			wantTokens:   []string{internal.HashToken(abcDigest)},
+		},
+		"invalid_hashed_tokens_are_skipped": {
+			fileContents:   `["sha256:","sha256:abc","sha256:` + strings.Repeat("z", 64) + `","sha256:` + abcDigest + `00","abc"]`,
+			wantTokens:     []string{abcDigest},
+			wantLogEntries: 4,
+		},
+		"empty_list": {
+			fileContents: `[]`,
+			wantTokens:   []string{},
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "TOKENS")
+			if err := os.WriteFile(path, []byte(tc.fileContents), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			logger := logs.NewMockLogger()
+
+			AssertDeepEqual(t, tc.wantTokens, getTokensFromPath(path, logger))
+
+			entries := logger.Entries()
+			if len(entries) != tc.wantLogEntries {
+				t.Fatalf("Expected %d log entries, got %d", tc.wantLogEntries, len(entries))
+			}
+
+			// Log entries must not contain the rejected entry values.
+			for _, entry := range entries {
+				for _, field := range entry.Fields {
+					if field.Key != "tokenIndex" {
+						t.Errorf("Unexpected log field %q", field.Key)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestGetTokensFromPath_NilLogger(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "TOKENS")
+	if err := os.WriteFile(path, []byte(`["sha256:invalid","abc"]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	AssertDeepEqual(t, []string{internal.HashToken("abc")}, getTokensFromPath(path, nil))
 }
 
 func TestNewWithAuthTokensPathFileWatcher(t *testing.T) {
